@@ -3,9 +3,10 @@ from __future__ import annotations
 import html
 import logging
 from pathlib import Path
+import sys
 
-from PySide6.QtCore import QSignalBlocker, Qt, QTimer, QUrl, QThread, Signal
-from PySide6.QtGui import QAction, QTextDocument
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, QUrl, QThread, Signal
+from PySide6.QtGui import QColor, QFont, QTextDocument
 from PySide6.QtMultimedia import (
     QAudioInput,
     QAudioOutput,
@@ -23,8 +24,9 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QFrame,
     QGridLayout,
-    QGroupBox,
+    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -36,8 +38,11 @@ from PySide6.QtWidgets import (
     QPushButton,
     QPlainTextEdit,
     QProgressBar,
+    QScrollArea,
     QSlider,
     QSplitter,
+    QSizePolicy,
+    QStackedWidget,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -56,6 +61,69 @@ VERSION_NAMES = {
     "partial": "部分消音（留音效）",
     "original": "原声版",
 }
+
+COLORS = {
+    "background": "#f5f6f8",
+    "card": "#ffffff",
+    "ink": "#1f2328",
+    "muted": "#6b7280",
+    "line": "#e5e7eb",
+    "brand": "#2563eb",
+    "brand_soft": "#eff6ff",
+    "record": "#dc2626",
+    "success": "#059669",
+}
+
+
+class VideoPreview(QWidget):
+    def __init__(self, video_widget: QVideoWidget, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("videoPreview")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.video_widget = video_widget
+        self.stack = QStackedWidget(self)
+        self.stack.setObjectName("videoStack")
+        self.stack.addWidget(video_widget)
+
+        placeholder = QFrame()
+        placeholder.setObjectName("videoPlaceholder")
+        placeholder_layout = QVBoxLayout(placeholder)
+        placeholder_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon = QLabel("▶")
+        icon.setObjectName("videoPlaceholderIcon")
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title = QLabel("还没有视频")
+        title.setObjectName("videoPlaceholderTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hint = QLabel("上传视频后开始预览和配音")
+        hint.setObjectName("videoPlaceholderHint")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        placeholder_layout.addWidget(icon)
+        placeholder_layout.addSpacing(8)
+        placeholder_layout.addWidget(title)
+        placeholder_layout.addWidget(hint)
+        self.stack.addWidget(placeholder)
+        self.stack.setCurrentWidget(placeholder)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.stack)
+
+    def set_video_loaded(self, loaded: bool) -> None:
+        self.stack.setCurrentWidget(
+            self.video_widget if loaded else self.stack.widget(1)
+        )
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return round(width * 9 / 16)
+
+    def sizeHint(self) -> QSize:
+        return QSize(640, 360)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(320, 180)
 
 
 class ExportWorker(QThread):
@@ -272,52 +340,73 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("配音工作台")
         self.resize(1380, 880)
         self.setMinimumSize(980, 680)
-        self.setStyleSheet(
-            "QMainWindow { background: #f3f5f8; }"
-            "QGroupBox { font-weight: 600; border: 1px solid #dfe3e8; border-radius: 9px;"
-            " margin-top: 10px; padding: 10px; background: white; }"
-            "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }"
-            "QPushButton { padding: 6px 10px; }"
-            "QListWidget, QTableWidget, QPlainTextEdit { background: white; }"
-        )
-        title_action = QAction("导入台本", self)
-        title_action.triggered.connect(self._import_script)
-        self.menuBar().addAction(title_action)
-        print_action = QAction("打印台本", self)
-        print_action.triggered.connect(self._print_script)
-        self.menuBar().addAction(print_action)
-        help_action = QAction("使用说明", self)
-        help_action.triggered.connect(self._show_help)
-        self.menuBar().addAction(help_action)
+        self.menuBar().hide()
+        self._apply_theme()
 
         central = QWidget()
         main_layout = QVBoxLayout(central)
-        main_layout.setContentsMargins(14, 12, 14, 12)
-        top = QHBoxLayout()
-        top.addWidget(QLabel("项目名称"))
-        self.title_edit = QLineEdit()
-        self.title_edit.setMaximumWidth(360)
-        self.title_edit.editingFinished.connect(self._title_changed)
-        top.addWidget(self.title_edit)
-        self.video_name = QLabel("未载入视频")
-        self.video_name.setStyleSheet("color:#64748b")
-        top.addWidget(self.video_name, 1)
-        self.import_video_button = QPushButton("上传视频")
-        self.import_video_button.clicked.connect(self._import_video)
-        top.addWidget(self.import_video_button)
-        main_layout.addLayout(top)
+        main_layout.setContentsMargins(20, 14, 20, 18)
+        main_layout.setSpacing(14)
 
+        header = QFrame()
+        header.setObjectName("topbar")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(0, 0, 0, 10)
+        header_layout.setSpacing(8)
+        logo = QLabel("配")
+        logo.setObjectName("logo")
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header_layout.addWidget(logo)
+        self.title_edit = QLineEdit()
+        self.title_edit.setObjectName("projectTitle")
+        self.title_edit.setMaximumWidth(360)
+        self.title_edit.setMinimumWidth(210)
+        self.title_edit.editingFinished.connect(self._title_changed)
+        header_layout.addWidget(self.title_edit)
+        self.video_name = QLabel("未载入视频")
+        self.video_name.setObjectName("sourceTag")
+        header_layout.addWidget(self.video_name)
+        header_layout.addStretch(1)
+        sample_button = QPushButton("载入示例台本")
+        sample_button.clicked.connect(self._load_sample_script)
+        header_layout.addWidget(sample_button)
+        self.import_video_button = QPushButton("上传视频")
+        self.import_video_button.setProperty("variant", "primary")
+        self.import_video_button.clicked.connect(self._import_video)
+        header_layout.addWidget(self.import_video_button)
+        script_button = QPushButton("编辑台本")
+        script_button.clicked.connect(self._edit_script)
+        header_layout.addWidget(script_button)
+        print_button = QPushButton("打印台本")
+        print_button.clicked.connect(self._print_script)
+        header_layout.addWidget(print_button)
+        help_button = QPushButton("使用说明")
+        help_button.clicked.connect(self._show_help)
+        header_layout.addWidget(help_button)
+        fullscreen_button = QPushButton("全屏")
+        fullscreen_button.clicked.connect(
+            lambda: self.showNormal() if self.isFullScreen() else self.showFullScreen()
+        )
+        header_layout.addWidget(fullscreen_button)
+        main_layout.addWidget(header)
+
+        top = QHBoxLayout()
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setObjectName("mainSplitter")
+        splitter.setChildrenCollapsible(False)
         main_layout.addWidget(splitter, 1)
         left = QWidget()
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 7, 0)
-        video_group = QGroupBox("视频预览")
-        video_layout = QVBoxLayout(video_group)
-        self.video_widget.setMinimumSize(400, 260)
-        video_layout.addWidget(self.video_widget, 1)
+        left_layout.setContentsMargins(0, 0, 5, 0)
+        left_layout.setSpacing(14)
+        video_group, video_layout = self._make_card("① 视频画面")
+        preview_row = QHBoxLayout()
+        self.video_preview = VideoPreview(self.video_widget)
+        preview_row.addWidget(self.video_preview, 1)
+        video_layout.addLayout(preview_row)
         controls = QHBoxLayout()
         self.play_button = QPushButton("播放")
+        self.play_button.setProperty("variant", "primary")
         self.play_button.clicked.connect(self._toggle_playback)
         self.seek_slider = QSlider(Qt.Orientation.Horizontal)
         self.seek_slider.setRange(0, 0)
@@ -325,6 +414,7 @@ class MainWindow(QMainWindow):
         self.seek_slider.sliderPressed.connect(lambda: setattr(self, "_seeking", True))
         self.seek_slider.sliderReleased.connect(self._seek_released)
         self.time_label = QLabel("00:00 / 00:00")
+        self.time_label.setObjectName("timeLabel")
         controls.addWidget(self.play_button)
         controls.addWidget(self.seek_slider, 1)
         controls.addWidget(self.time_label)
@@ -341,6 +431,7 @@ class MainWindow(QMainWindow):
         self.speed_combo = QComboBox()
         for speed in ("0.5x", "0.75x", "1.0x", "1.25x", "1.5x"):
             self.speed_combo.addItem(speed, float(speed[:-1]))
+        self.speed_combo.setCurrentIndex(2)
         self.speed_combo.currentIndexChanged.connect(
             lambda index: self.player.setPlaybackRate(self.speed_combo.itemData(index))
         )
@@ -355,35 +446,46 @@ class MainWindow(QMainWindow):
         settings.addWidget(self.start_button)
         video_layout.addLayout(settings)
         self.version_note = QLabel()
+        self.version_note.setObjectName("versionNote")
         self.version_note.setWordWrap(True)
-        self.version_note.setStyleSheet("color:#475569")
         video_layout.addWidget(self.version_note)
         left_layout.addWidget(video_group, 3)
 
-        script_group = QGroupBox("台本（按角色归类）")
-        script_layout = QVBoxLayout(script_group)
+        script_group, script_layout = self._make_card("英文台词")
         script_buttons = QHBoxLayout()
         for text, callback in (
             ("导入字幕", self._import_script),
             ("粘贴台词", self._paste_script),
-            ("载入示例台本", self._load_sample_script),
             ("编辑台本", self._edit_script),
         ):
             button = QPushButton(text)
             button.clicked.connect(callback)
             script_buttons.addWidget(button)
         script_layout.addLayout(script_buttons)
+        self.role_summary = QLabel("按角色归类显示，点击台词可跳转到对应时间")
+        self.role_summary.setObjectName("roleSummary")
+        script_layout.addWidget(self.role_summary)
         self.script_list = QListWidget()
+        self.script_list.setObjectName("scriptList")
+        self.script_list.setWordWrap(True)
         self.script_list.currentRowChanged.connect(self._select_script_line)
         script_layout.addWidget(self.script_list, 1)
         left_layout.addWidget(script_group, 2)
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(7, 0, 0, 0)
-        group_box = QGroupBox("配音分组")
-        group_layout = QGridLayout(group_box)
+        right_layout.setContentsMargins(5, 0, 0, 0)
+        right_layout.setSpacing(14)
+        group_box, group_contents = self._make_card("② 按组配音")
+        group_layout = QGridLayout()
+        group_layout.setContentsMargins(0, 0, 0, 0)
+        group_layout.setHorizontalSpacing(8)
+        group_layout.setVerticalSpacing(8)
         self.group_combo = QComboBox()
+        self.group_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.group_combo.setMinimumContentsLength(8)
         self.group_combo.currentIndexChanged.connect(self._group_changed)
         self.add_group_button = QPushButton("添加组")
         self.add_group_button.clicked.connect(self._add_group)
@@ -392,31 +494,40 @@ class MainWindow(QMainWindow):
         self.delete_group_button = QPushButton("删除组")
         self.delete_group_button.clicked.connect(self._delete_group)
         self.progress_label = QLabel("本组 0/0 句")
+        self.add_group_button.setProperty("variant", "primary")
         group_layout.addWidget(self.group_combo, 0, 0, 1, 2)
         group_layout.addWidget(self.add_group_button, 0, 2)
         group_layout.addWidget(self.rename_group_button, 1, 0)
         group_layout.addWidget(self.delete_group_button, 1, 1)
         group_layout.addWidget(self.progress_label, 1, 2)
+        group_contents.addLayout(group_layout)
         right_layout.addWidget(group_box)
 
-        record_group = QGroupBox("录音与跟读")
-        record_layout = QVBoxLayout(record_group)
+        record_group, record_layout = self._make_card("录音与跟读")
         record_mode = QHBoxLayout()
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("逐句录", "line")
         self.mode_combo.addItem("整段录", "full")
         self.mode_combo.currentIndexChanged.connect(self._mode_changed)
         self.line_combo = QComboBox()
+        self.line_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.line_combo.setMinimumContentsLength(14)
         record_mode.addWidget(QLabel("模式"))
         record_mode.addWidget(self.mode_combo)
         record_mode.addWidget(QLabel("录制台词"))
         record_mode.addWidget(self.line_combo, 1)
         record_layout.addLayout(record_mode)
         self.teleprompter = QListWidget()
+        self.teleprompter.setObjectName("teleprompter")
+        self.teleprompter.setWordWrap(True)
         self.teleprompter.setMinimumHeight(150)
         self.teleprompter.currentRowChanged.connect(self._select_teleprompter_line)
         record_layout.addWidget(self.teleprompter, 1)
         self.record_button = QPushButton("开始录音")
+        self.record_button.setObjectName("recordButton")
+        self.record_button.setProperty("variant", "record")
         self.record_button.setMinimumHeight(44)
         self.record_button.clicked.connect(self._toggle_recording)
         record_layout.addWidget(self.record_button)
@@ -429,11 +540,13 @@ class MainWindow(QMainWindow):
         gain_row.addWidget(self.gain_slider, 1)
         gain_row.addWidget(self.gain_label)
         record_layout.addLayout(gain_row)
+        self.gain_label.setObjectName("gainLabel")
         right_layout.addWidget(record_group, 2)
 
-        takes_group = QGroupBox("本组录音")
-        takes_layout = QVBoxLayout(takes_group)
+        takes_group, takes_layout = self._make_card("本组录音")
         self.take_list = QListWidget()
+        self.take_list.setObjectName("takeList")
+        self.take_list.setMinimumHeight(92)
         takes_layout.addWidget(self.take_list, 1)
         take_buttons = QHBoxLayout()
         self.play_take_button = QPushButton("试听选中")
@@ -441,6 +554,7 @@ class MainWindow(QMainWindow):
         self.delete_take_button = QPushButton("删除选中")
         self.delete_take_button.clicked.connect(self._delete_selected_take)
         self.clear_takes_button = QPushButton("清空本组")
+        self.clear_takes_button.setProperty("variant", "quiet")
         self.clear_takes_button.clicked.connect(self._clear_group_takes)
         take_buttons.addWidget(self.play_take_button)
         take_buttons.addWidget(self.delete_take_button)
@@ -448,16 +562,20 @@ class MainWindow(QMainWindow):
         takes_layout.addLayout(take_buttons)
         right_layout.addWidget(takes_group, 2)
 
-        export_group_box = QGroupBox("导出")
-        export_layout = QGridLayout(export_group_box)
+        export_group_box, export_contents = self._make_card("导出")
+        export_layout = QGridLayout()
+        export_layout.setContentsMargins(0, 0, 0, 0)
+        export_layout.setVerticalSpacing(8)
         self.quality_combo = QComboBox()
         self.quality_combo.addItem("高音质", "high")
         self.quality_combo.addItem("标准", "standard")
         self.quality_combo.addItem("省空间", "small")
         self.quality_combo.currentIndexChanged.connect(self._quality_changed)
         self.export_one_button = QPushButton("导出本组视频")
+        self.export_one_button.setProperty("variant", "success")
         self.export_one_button.clicked.connect(lambda: self._begin_export(False))
         self.export_all_button = QPushButton("导出各组连续合辑")
+        self.export_all_button.setProperty("variant", "primary")
         self.export_all_button.clicked.connect(lambda: self._begin_export(True))
         self.export_progress = QProgressBar()
         self.export_progress.setRange(0, 0)
@@ -467,14 +585,139 @@ class MainWindow(QMainWindow):
         export_layout.addWidget(self.export_one_button, 1, 0, 1, 2)
         export_layout.addWidget(self.export_all_button, 2, 0, 1, 2)
         export_layout.addWidget(self.export_progress, 3, 0, 1, 2)
+        export_contents.addLayout(export_layout)
         right_layout.addWidget(export_group_box)
 
         splitter.addWidget(left)
-        splitter.addWidget(right)
-        splitter.setSizes([760, 570])
+        right_scroll = QScrollArea()
+        right_scroll.setObjectName("rightScroll")
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        right_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        right.setMinimumWidth(0)
+        right_scroll.setWidget(right)
+        splitter.addWidget(right_scroll)
+        splitter.setSizes([780, 520])
         self.setCentralWidget(central)
         self.statusBar().showMessage("录音和项目设置保存在本机；媒体不会上传。")
         self._seeking = False
+
+    @staticmethod
+    def _make_card(title: str) -> tuple[QFrame, QVBoxLayout]:
+        frame = QFrame()
+        frame.setObjectName("card")
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
+        shadow = QGraphicsDropShadowEffect(frame)
+        shadow.setBlurRadius(22)
+        shadow.setOffset(0, 4)
+        shadow.setColor(QColor(16, 24, 40, 16))
+        frame.setGraphicsEffect(shadow)
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(15, 13, 15, 14)
+        layout.setSpacing(10)
+        heading = QLabel(title)
+        heading.setObjectName("cardTitle")
+        layout.addWidget(heading)
+        content = QVBoxLayout()
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(9)
+        layout.addLayout(content, 1)
+        return frame, content
+
+    def _apply_theme(self) -> None:
+        font = QFont("Microsoft YaHei UI" if sys.platform == "win32" else "Sans Serif", 10)
+        font.setStyleHint(QFont.StyleHint.SansSerif)
+        self.setFont(font)
+        self.setStyleSheet(
+            """
+            QMainWindow, QWidget#centralwidget { background: #f5f6f8; color: #1f2328; }
+            QFrame#topbar { background: transparent; border: 0; }
+            QLabel#logo {
+                background: #2563eb; color: white; border-radius: 10px;
+                font-size: 17px; font-weight: 700; min-width: 36px; max-width: 36px;
+                min-height: 36px; max-height: 36px;
+            }
+            QLineEdit#projectTitle {
+                border: 1px solid transparent; background: transparent; padding: 5px 8px;
+                font-size: 14px; font-weight: 600;
+            }
+            QLineEdit#projectTitle:hover, QLineEdit#projectTitle:focus {
+                border-color: #e5e7eb; background: white;
+            }
+            QLabel#sourceTag {
+                color: #4338ca; background: #eef2ff; border-radius: 10px;
+                padding: 4px 10px; font-size: 9pt;
+            }
+            QFrame#card {
+                background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px;
+            }
+            QLabel#cardTitle { color: #1f2328; font-size: 11pt; font-weight: 600; }
+            QLabel#roleSummary, QLabel#versionNote { color: #6b7280; font-size: 9pt; }
+            QLabel#timeLabel, QLabel#gainLabel { color: #6b7280; font-size: 9pt; }
+            QFrame#videoPlaceholder { background: #0f172a; border: 0; border-radius: 10px; }
+            QLabel#videoPlaceholderIcon { color: #60a5fa; font-size: 28pt; }
+            QLabel#videoPlaceholderTitle { color: #f8fafc; font-size: 13pt; font-weight: 600; }
+            QLabel#videoPlaceholderHint { color: #94a3b8; font-size: 9pt; }
+            QVideoWidget { background: #0b1220; border-radius: 10px; }
+            QPushButton {
+                color: #1f2328; background: white; border: 1px solid #e5e7eb;
+                border-radius: 9px; padding: 7px 12px; min-height: 20px;
+            }
+            QPushButton:hover { background: #fafafa; border-color: #c7cbd1; }
+            QPushButton:pressed { background: #f1f5f9; }
+            QPushButton:disabled { color: #9ca3af; background: #f3f4f6; }
+            QPushButton[variant="primary"] {
+                color: white; background: #2563eb; border-color: #2563eb; font-weight: 600;
+            }
+            QPushButton[variant="primary"]:hover { background: #1d4ed8; }
+            QPushButton[variant="success"] {
+                color: white; background: #059669; border-color: #059669; font-weight: 600;
+            }
+            QPushButton[variant="success"]:hover { background: #047857; }
+            QPushButton[variant="quiet"] { color: #6b7280; }
+            QPushButton[variant="record"] {
+                color: white; background: #dc2626; border: 0; border-radius: 12px;
+                font-size: 11pt; font-weight: 600; min-height: 30px;
+            }
+            QPushButton[variant="record"]:hover { background: #b91c1c; }
+            QPushButton[variant="recording"] {
+                color: white; background: #111827; border: 0; border-radius: 12px;
+                font-size: 11pt; font-weight: 600; min-height: 30px;
+            }
+            QLineEdit, QComboBox, QPlainTextEdit, QTableWidget {
+                color: #1f2328; background: white; border: 1px solid #e5e7eb;
+                border-radius: 8px; padding: 6px 9px; selection-background-color: #2563eb;
+            }
+            QComboBox { min-height: 20px; }
+            QComboBox::drop-down { border: 0; width: 24px; }
+            QListWidget {
+                color: #1f2328; background: white; border: 1px solid #e5e7eb;
+                border-radius: 10px; padding: 5px; outline: 0;
+            }
+            QListWidget::item { border-radius: 7px; padding: 7px 8px; }
+            QListWidget::item:hover { background: #f8fafc; }
+            QListWidget::item:selected { color: #1e3a8a; background: #eff6ff; }
+            QListWidget#teleprompter { font-size: 11pt; }
+            QListWidget#scriptList { font-size: 9.5pt; }
+            QSlider::groove:horizontal { height: 6px; background: #e8eaee; border-radius: 3px; }
+            QSlider::sub-page:horizontal { background: #2563eb; border-radius: 3px; }
+            QSlider::handle:horizontal {
+                width: 14px; margin: -5px 0; border-radius: 7px;
+                background: white; border: 2px solid #2563eb;
+            }
+            QProgressBar {
+                background: #eef0f3; border: 0; border-radius: 5px;
+                text-align: center; min-height: 10px;
+            }
+            QProgressBar::chunk { background: #22c55e; border-radius: 5px; }
+            QStatusBar { color: #6b7280; background: transparent; }
+            QSplitter::handle { background: transparent; width: 10px; }
+            QScrollArea { background: transparent; }
+            QScrollBar:vertical { width: 8px; background: transparent; margin: 2px; }
+            QScrollBar::handle:vertical { background: #cbd5e1; border-radius: 4px; min-height: 26px; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+            """
+        )
 
     def _restore_controls(self) -> None:
         self.title_edit.setText(self.state.title)
@@ -482,6 +725,7 @@ class MainWindow(QMainWindow):
         self._select_combo_data(self.mode_combo, self.state.mode)
         self._select_combo_data(self.version_combo, self.state.version)
         self._select_combo_data(self.quality_combo, self.state.quality)
+        self.speed_combo.setCurrentIndex(2)
         self.gain_slider.setValue(round(self.state.gain * 10))
         if self.state.lines:
             self._fill_line_combos()
@@ -545,15 +789,24 @@ class MainWindow(QMainWindow):
             if speaker != previous_speaker:
                 header = QListWidgetItem(f"▶ {speaker}")
                 header.setFlags(Qt.ItemFlag.NoItemFlags)
-                header.setBackground(Qt.GlobalColor.lightGray)
+                header.setBackground(QColor("#eff6ff"))
+                header.setForeground(QColor("#2563eb"))
+                header.setFont(QFont(self.font().family(), 10, QFont.Weight.DemiBold))
                 self.script_list.addItem(header)
                 previous_speaker = speaker
-            item = QListWidgetItem(f"{format_time(line.start)}  {line.text}")
+            item = QListWidgetItem(
+                f"{format_time(line.start)}   {line.speaker or '未标注'}  ·  {line.text}"
+            )
             item.setData(Qt.ItemDataRole.UserRole, line.id)
             self.script_list.addItem(item)
             if line.id == selected_id:
                 self.script_list.setCurrentItem(item)
         del blocker
+        speakers = {line.speaker or "未标注" for line in self.state.lines}
+        self.role_summary.setText(
+            f"{len(speakers)} 个角色 · {len(self.state.lines)} 句台词"
+            "　点击台词可跳转视频，逐句录音按角色归类"
+        )
         self._fill_line_combos()
         self._render_takes()
 
@@ -600,9 +853,11 @@ class MainWindow(QMainWindow):
         if path:
             self.player.setSource(QUrl.fromLocalFile(str(Path(path).resolve())))
             self.video_name.setText(Path(path).name)
+            self.video_preview.set_video_loaded(True)
         else:
             self.player.setSource(QUrl())
             self.video_name.setText("未载入视频")
+            self.video_preview.set_video_loaded(False)
         self._update_version_note()
 
     def _update_version_note(self) -> None:
@@ -639,7 +894,7 @@ class MainWindow(QMainWindow):
             item = self.teleprompter.item(row)
             if item:
                 item.setBackground(
-                    Qt.GlobalColor.yellow if line.id == current else Qt.GlobalColor.white
+                    QColor("#dbeafe") if line.id == current else QColor("#ffffff")
                 )
 
     def _seek_released(self) -> None:
@@ -795,7 +1050,9 @@ class MainWindow(QMainWindow):
         self.recorder.setOutputLocation(QUrl.fromLocalFile(str(output)))
         self._recording = True
         self.record_button.setText("停止录音")
-        self.record_button.setStyleSheet("background:#c62828;color:white;font-weight:bold")
+        self.record_button.setProperty("variant", "recording")
+        self.record_button.style().unpolish(self.record_button)
+        self.record_button.style().polish(self.record_button)
         self.record_timer.start()
         self.recorder.record()
         self.player.play()
@@ -816,7 +1073,9 @@ class MainWindow(QMainWindow):
         self.record_timer.stop()
         self.player.pause()
         self.record_button.setText("开始录音")
-        self.record_button.setStyleSheet("")
+        self.record_button.setProperty("variant", "record")
+        self.record_button.style().unpolish(self.record_button)
+        self.record_button.style().polish(self.record_button)
         self.recorder.stop()
 
     def _recorder_state_changed(self, state: QMediaRecorder.RecorderState) -> None:
@@ -825,7 +1084,9 @@ class MainWindow(QMainWindow):
         self._recording = False
         self.record_timer.stop()
         self.record_button.setText("开始录音")
-        self.record_button.setStyleSheet("")
+        self.record_button.setProperty("variant", "record")
+        self.record_button.style().unpolish(self.record_button)
+        self.record_button.style().polish(self.record_button)
         output = self.store.recording_path(self._record_key or "")
         if not output.is_file() or output.stat().st_size < 44:
             self.statusBar().showMessage("录音文件没有生成；请检查麦克风和 Qt 多媒体录制支持。", 10000)
