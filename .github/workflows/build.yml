@@ -59,7 +59,11 @@ jobs:
         run: |
           if (-not (Test-Path dist/DubbingStudio.exe)) { throw "Windows executable was not created" }
           $archive = & python -m PyInstaller.utils.cliutils.archive_viewer -l dist/DubbingStudio.exe
-          if (-not ($archive -match "ffmpeg[/\\]ffmpeg\.exe")) { throw "Bundled FFmpeg was not found inside the executable." }
+          $archiveText = $archive | Out-String
+          if ($archiveText -notmatch "(?i)ffmpeg\.exe") {
+            Write-Host $archiveText
+            throw "Bundled FFmpeg was not found inside the executable."
+          }
           Copy-Item THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
           Copy-Item vendor/ffmpeg/build-info.txt dist/FFmpeg-build-info.txt
         shell: pwsh
