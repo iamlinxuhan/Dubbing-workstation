@@ -6,7 +6,7 @@ import sys
 bundled_binaries = []
 bundled_datas = [("THIRD_PARTY_NOTICES.md", ".")]
 if sys.platform == "win32":
-    ffmpeg = Path(__file__).parent / "vendor" / "ffmpeg" / "ffmpeg.exe"
+    ffmpeg = Path(SPECPATH) / "vendor" / "ffmpeg" / "ffmpeg.exe"
     if not ffmpeg.is_file():
         raise SystemExit("Windows builds require vendor/ffmpeg/ffmpeg.exe (LGPL static build).")
     bundled_binaries.append((str(ffmpeg), "ffmpeg"))
