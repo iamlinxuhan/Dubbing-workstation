@@ -67,7 +67,7 @@ jobs:
           Copy-Item THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
           Copy-Item vendor/ffmpeg/build-info.txt dist/FFmpeg-build-info.txt
         shell: pwsh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: DubbingStudio-Windows
           path: |

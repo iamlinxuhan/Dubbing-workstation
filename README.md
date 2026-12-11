@@ -30,6 +30,8 @@ python -m PyInstaller --clean DubbingStudio.spec
 
 GitHub Actions 会从 FFmpeg-Builds 下载 Windows x64 的 LGPL 静态版 FFmpeg，校验其许可类型后放入 `vendor/ffmpeg/`，再由 `DubbingStudio.spec` 打入单文件程序。首次运行时 PyInstaller 会将 FFmpeg 解压到临时目录，程序自动调用该副本。每次构建都会同时发布第三方许可说明。
 
+推送到 `main` 后，GitHub Actions 会自动测试并构建 Windows EXE；可从该次 Actions 运行的 Artifacts 下载程序及许可说明。
+
 ## 功能
 
 - 导入视频及完全消音、留音效、原声版本。
