@@ -58,7 +58,7 @@ class ProjectState:
     lines: list[Line] = field(default_factory=list)
     groups: list[Group] = field(default_factory=default_groups)
     current_group: str = "group-1"
-    mode: str = "line"
+    mode: str = "free"
     version: str = "full"
     gain: float = 2.2
     quality: str = "standard"
@@ -96,8 +96,8 @@ class ProjectState:
         version = value.get("version", "full")
         quality = value.get("quality", "standard")
         gain = float(value.get("gain", 2.2))
-        if mode not in {"line", "full"}:
-            mode = "line"
+        if mode not in {"line", "full", "free"}:
+            mode = "free" if not lines else "line"
         if version not in {"full", "partial", "original"}:
             version = "full"
         if quality not in {"high", "standard", "small"}:

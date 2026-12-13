@@ -33,7 +33,7 @@ def _video_has_audio(ffmpeg: str, video: Path) -> bool:
         timeout=30,
         check=False,
     )
-    probe_output = result.stderr + result.stdout
+    probe_output = (result.stderr or "") + (result.stdout or "")
     if "Video:" not in probe_output:
         raise RuntimeError(f"无法读取视频信息：{probe_output[-1000:]}")
     return "Audio:" in probe_output
@@ -42,7 +42,7 @@ def _video_has_audio(ffmpeg: str, video: Path) -> bool:
 def _run(command: list[str], output: Path, label: str, timeout: int = 180) -> None:
     result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
     if result.returncode or not output.is_file() or output.stat().st_size < 1000:
-        detail = result.stderr[-2500:].strip() or result.stdout[-2500:].strip()
+        detail = (result.stderr or "")[-2500:].strip() or (result.stdout or "")[-2500:].strip()
         raise RuntimeError(f"{label}失败：{detail or '没有生成有效的视频文件'}")
 
 

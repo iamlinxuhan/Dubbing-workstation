@@ -47,6 +47,12 @@ class ProjectStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "录音路径必须位于"):
                 store.load()
 
+    def test_free_recording_mode_is_valid_for_projects_without_a_script(self):
+        state = ProjectState.from_dict({"mode": "free"})
+        self.assertEqual(state.mode, "free")
+        restored = ProjectState.from_dict(state.to_dict())
+        self.assertEqual(restored.mode, "free")
+
 
 if __name__ == "__main__":
     unittest.main()

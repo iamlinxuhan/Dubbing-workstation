@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import logging
 from pathlib import Path
+import shutil
 import sys
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, QUrl, QThread, Signal
@@ -79,7 +80,9 @@ class VideoPreview(QWidget):
     def __init__(self, video_widget: QVideoWidget, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("videoPreview")
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        size_policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        size_policy.setHeightForWidth(True)
+        self.setSizePolicy(size_policy)
         self.video_widget = video_widget
         self.stack = QStackedWidget(self)
         self.stack.setObjectName("videoStack")
@@ -124,6 +127,12 @@ class VideoPreview(QWidget):
 
     def minimumSizeHint(self) -> QSize:
         return QSize(320, 180)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        height = max(180, self.heightForWidth(event.size().width()))
+        if self.minimumHeight() != height:
+            self.setMinimumHeight(height)
 
 
 class ExportWorker(QThread):
@@ -390,7 +399,6 @@ class MainWindow(QMainWindow):
         header_layout.addWidget(fullscreen_button)
         main_layout.addWidget(header)
 
-        top = QHBoxLayout()
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setObjectName("mainSplitter")
         splitter.setChildrenCollapsible(False)
@@ -400,10 +408,9 @@ class MainWindow(QMainWindow):
         left_layout.setContentsMargins(0, 0, 5, 0)
         left_layout.setSpacing(14)
         video_group, video_layout = self._make_card("① 视频画面")
-        preview_row = QHBoxLayout()
         self.video_preview = VideoPreview(self.video_widget)
-        preview_row.addWidget(self.video_preview, 1)
-        video_layout.addLayout(preview_row)
+        self.video_preview.setMinimumHeight(280)
+        video_layout.addWidget(self.video_preview, 1)
         controls = QHBoxLayout()
         self.play_button = QPushButton("播放")
         self.play_button.setProperty("variant", "primary")
@@ -449,7 +456,7 @@ class MainWindow(QMainWindow):
         self.version_note.setObjectName("versionNote")
         self.version_note.setWordWrap(True)
         video_layout.addWidget(self.version_note)
-        left_layout.addWidget(video_group, 3)
+        left_layout.addWidget(video_group, 4)
 
         script_group, script_layout = self._make_card("英文台词")
         script_buttons = QHBoxLayout()
@@ -508,7 +515,9 @@ class MainWindow(QMainWindow):
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("逐句录", "line")
         self.mode_combo.addItem("整段录", "full")
+        self.mode_combo.addItem("自由录音（无台本）", "free")
         self.mode_combo.currentIndexChanged.connect(self._mode_changed)
+        self.line_label = QLabel("录制台词")
         self.line_combo = QComboBox()
         self.line_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
@@ -516,12 +525,13 @@ class MainWindow(QMainWindow):
         self.line_combo.setMinimumContentsLength(14)
         record_mode.addWidget(QLabel("模式"))
         record_mode.addWidget(self.mode_combo)
-        record_mode.addWidget(QLabel("录制台词"))
+        record_mode.addWidget(self.line_label)
         record_mode.addWidget(self.line_combo, 1)
         record_layout.addLayout(record_mode)
         self.teleprompter = QListWidget()
         self.teleprompter.setObjectName("teleprompter")
         self.teleprompter.setWordWrap(True)
+        self.teleprompter.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.teleprompter.setMinimumHeight(150)
         self.teleprompter.currentRowChanged.connect(self._select_teleprompter_line)
         record_layout.addWidget(self.teleprompter, 1)
@@ -551,12 +561,15 @@ class MainWindow(QMainWindow):
         take_buttons = QHBoxLayout()
         self.play_take_button = QPushButton("试听选中")
         self.play_take_button.clicked.connect(self._play_selected_take)
+        self.save_take_button = QPushButton("另存录音")
+        self.save_take_button.clicked.connect(self._save_selected_take)
         self.delete_take_button = QPushButton("删除选中")
         self.delete_take_button.clicked.connect(self._delete_selected_take)
         self.clear_takes_button = QPushButton("清空本组")
         self.clear_takes_button.setProperty("variant", "quiet")
         self.clear_takes_button.clicked.connect(self._clear_group_takes)
         take_buttons.addWidget(self.play_take_button)
+        take_buttons.addWidget(self.save_take_button)
         take_buttons.addWidget(self.delete_take_button)
         take_buttons.addWidget(self.clear_takes_button)
         takes_layout.addLayout(take_buttons)
@@ -588,7 +601,14 @@ class MainWindow(QMainWindow):
         export_contents.addLayout(export_layout)
         right_layout.addWidget(export_group_box)
 
-        splitter.addWidget(left)
+        left_scroll = QScrollArea()
+        left_scroll.setObjectName("leftScroll")
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        left_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        left.setMinimumWidth(0)
+        left_scroll.setWidget(left)
+        splitter.addWidget(left_scroll)
         right_scroll = QScrollArea()
         right_scroll.setObjectName("rightScroll")
         right_scroll.setWidgetResizable(True)
@@ -597,7 +617,9 @@ class MainWindow(QMainWindow):
         right.setMinimumWidth(0)
         right_scroll.setWidget(right)
         splitter.addWidget(right_scroll)
-        splitter.setSizes([780, 520])
+        splitter.setSizes([900, 480])
+        splitter.setStretchFactor(0, 7)
+        splitter.setStretchFactor(1, 4)
         self.setCentralWidget(central)
         self.statusBar().showMessage("录音和项目设置保存在本机；媒体不会上传。")
         self._seeking = False
@@ -721,6 +743,8 @@ class MainWindow(QMainWindow):
 
     def _restore_controls(self) -> None:
         self.title_edit.setText(self.state.title)
+        if not self.state.lines:
+            self.state.mode = "free"
         self._fill_groups()
         self._select_combo_data(self.mode_combo, self.state.mode)
         self._select_combo_data(self.version_combo, self.state.version)
@@ -729,6 +753,7 @@ class MainWindow(QMainWindow):
         self.gain_slider.setValue(round(self.state.gain * 10))
         if self.state.lines:
             self._fill_line_combos()
+        self._update_record_mode()
         self._load_active_video()
 
     @staticmethod
@@ -772,6 +797,10 @@ class MainWindow(QMainWindow):
         blocker = QSignalBlocker(self.teleprompter)
         self.teleprompter.clear()
         self._line_rows: list[Line] = ordered_lines(self.state.lines)
+        if not self._line_rows:
+            item = QListWidgetItem("导入台本为可选项。切换“自由录音”即可直接开始录音。")
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.teleprompter.addItem(item)
         for line in self._line_rows:
             text = f"{line.speaker + ': ' if line.speaker else ''}{line.text}"
             self.teleprompter.addItem(QListWidgetItem(text))
@@ -804,10 +833,15 @@ class MainWindow(QMainWindow):
         del blocker
         speakers = {line.speaker or "未标注" for line in self.state.lines}
         self.role_summary.setText(
-            f"{len(speakers)} 个角色 · {len(self.state.lines)} 句台词"
-            "　点击台词可跳转视频，逐句录音按角色归类"
+            (
+                f"{len(speakers)} 个角色 · {len(self.state.lines)} 句台词"
+                "　点击台词可跳转视频，逐句录音按角色归类"
+                if self.state.lines
+                else "台本是可选项 · 可导入字幕分句，也可直接自由录音"
+            )
         )
         self._fill_line_combos()
+        self._update_record_mode()
         self._render_takes()
 
     def _render_takes(self) -> None:
@@ -825,7 +859,7 @@ class MainWindow(QMainWindow):
             label = (
                 f"{line.speaker or '未标注'} · {format_time(line.start)} · {line.text}"
                 if line
-                else "整段录音"
+                else ("自由录音" if not self.state.lines else "整段录音")
             )
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, key)
@@ -839,6 +873,9 @@ class MainWindow(QMainWindow):
         return (line.start if line else float("inf"), key)
 
     def _update_group_progress(self) -> None:
+        if not self.state.lines:
+            self.progress_label.setText("自由录音")
+            return
         saved = sum(
             1
             for line in self.state.lines
@@ -851,10 +888,12 @@ class MainWindow(QMainWindow):
         if not path or not Path(path).is_file():
             path = next((candidate for candidate in self.state.videos.values() if Path(candidate).is_file()), "")
         if path:
+            self._active_video_path = str(Path(path).resolve())
             self.player.setSource(QUrl.fromLocalFile(str(Path(path).resolve())))
             self.video_name.setText(Path(path).name)
             self.video_preview.set_video_loaded(True)
         else:
+            self._active_video_path = None
             self.player.setSource(QUrl())
             self.video_name.setText("未载入视频")
             self.video_preview.set_video_loaded(False)
@@ -907,7 +946,11 @@ class MainWindow(QMainWindow):
         )
 
     def _media_status_changed(self, status: QMediaPlayer.MediaStatus) -> None:
-        if status == QMediaPlayer.MediaStatus.EndOfMedia and self._recording:
+        if (
+            status == QMediaPlayer.MediaStatus.EndOfMedia
+            and self._recording
+            and self.state.mode != "free"
+        ):
             self._stop_recording()
 
     def _toggle_playback(self) -> None:
@@ -996,7 +1039,18 @@ class MainWindow(QMainWindow):
     def _mode_changed(self, index: int) -> None:
         if index >= 0:
             self.state.mode = str(self.mode_combo.itemData(index))
+            self._update_record_mode()
             self._save()
+
+    def _update_record_mode(self) -> None:
+        is_line_mode = self.state.mode == "line" and bool(self.state.lines)
+        self.line_label.setVisible(is_line_mode)
+        self.line_combo.setEnabled(is_line_mode)
+        self.line_combo.setVisible(is_line_mode)
+        if self.state.lines:
+            self.teleprompter.setToolTip(
+                "逐句录音时按所选台词的时间自动停止；整段或自由录音需要手动停止。"
+            )
 
     def _select_script_line(self, row: int) -> None:
         item = self.script_list.item(row) if row >= 0 else None
@@ -1021,14 +1075,11 @@ class MainWindow(QMainWindow):
         if self._recording:
             self._stop_recording()
             return
-        if not self.state.lines:
-            QMessageBox.information(self, "没有台词", "请先导入或录入台本。")
-            return
         if QMediaDevices.defaultAudioInput().isNull():
             QMessageBox.warning(self, "找不到麦克风", "请连接或启用麦克风后重试。")
             return
         line = None
-        if self.state.mode == "line":
+        if self.state.mode == "line" and self.state.lines:
             line_id = self.line_combo.currentData()
             line = next((item for item in self.state.lines if item.id == line_id), None)
             if line is None:
@@ -1055,16 +1106,22 @@ class MainWindow(QMainWindow):
         self.record_button.style().polish(self.record_button)
         self.record_timer.start()
         self.recorder.record()
-        self.player.play()
+        if self._active_video_path:
+            self.player.play()
 
     def _check_record_boundary(self) -> None:
         if not self._recording:
             return
-        if self.state.mode == "line":
+        if self.state.mode == "line" and self.state.lines:
             line = next((item for item in self.state.lines if take_key(self.state.current_group, item.id) == self._record_key), None)
             if line and self.player.position() >= round(line.end * 1000):
                 self._stop_recording()
-        elif self.player.duration() and self.player.position() >= self.player.duration():
+        elif (
+            self.state.mode == "full"
+            and self._active_video_path
+            and self.player.duration()
+            and self.player.position() >= self.player.duration()
+        ):
             self._stop_recording()
 
     def _stop_recording(self) -> None:
@@ -1142,6 +1199,32 @@ class MainWindow(QMainWindow):
             self.store.remove_recording(path)
             self._save()
             self._render_takes()
+
+    def _save_selected_take(self) -> None:
+        item = self.take_list.currentItem()
+        if not item:
+            QMessageBox.information(self, "未选择录音", "请先选择要另存的录音。")
+            return
+        path = self.state.takes.get(item.data(Qt.ItemDataRole.UserRole))
+        if not path or not Path(path).is_file():
+            QMessageBox.warning(self, "录音不存在", "所选录音文件已不存在。")
+            return
+        output, _ = QFileDialog.getSaveFileName(
+            self,
+            "另存录音",
+            f"{self.state.title}_配音.wav",
+            "WAV 音频 (*.wav)",
+        )
+        if not output:
+            return
+        if Path(output).suffix.lower() != ".wav":
+            output += ".wav"
+        try:
+            shutil.copy2(path, output)
+        except OSError as error:
+            QMessageBox.critical(self, "保存录音失败", str(error))
+            return
+        self.statusBar().showMessage(f"录音已另存到：{output}", 8000)
 
     def _clear_group_takes(self) -> None:
         prefix = f"{self.state.current_group}::"
@@ -1238,9 +1321,6 @@ class MainWindow(QMainWindow):
         if not video:
             QMessageBox.warning(self, "未载入视频", "请先上传一个视频文件。")
             return
-        if not self.state.lines:
-            QMessageBox.warning(self, "没有台本", "请先导入台本并录制配音。")
-            return
         if not self._ffmpeg:
             self._configure_ffmpeg()
         if not self._ffmpeg:
@@ -1262,7 +1342,9 @@ class MainWindow(QMainWindow):
             if takes:
                 export_data.append((group.name, takes))
         if not export_data:
-            QMessageBox.information(self, "没有录音", "选中的组还没有可用录音。")
+            QMessageBox.information(
+                self, "没有录音", "选中的组还没有可用录音。录音无需先导入台本或生成成品。"
+            )
             return
         suggested = f"{self.state.title}_{'各组合辑' if all_groups else groups[0].name}.mp4"
         suggested = "".join(
@@ -1322,10 +1404,11 @@ class MainWindow(QMainWindow):
             self,
             "使用说明",
             "1. 上传视频，并按需分别载入完全消音、留音效或原声版本。\n"
-            "2. 导入 SRT/VTT 台本，或粘贴台词；可在编辑台本中修改时间和角色。\n"
-            "3. 选择班组和逐句/整段录音模式。逐句录制会按台词时间自动停止。\n"
-            "4. 录音与项目设置存储在本机应用数据目录；导出需安装 FFmpeg（含 ffprobe）。\n"
-            "5. 录音时使用耳机可避免视频声音串入麦克风。",
+            "2. 导入 SRT/VTT 台本是可选的；没有台本时可选择“自由录音”。\n"
+            "3. 录音独立保存，不需要先合成成品；录音列表可试听或另存 WAV。\n"
+            "4. 有台本时可选择逐句或整段录音；逐句录制会按台词时间自动停止。\n"
+            "5. 项目设置和录音存储在本机应用数据目录；导出 MP4 需 FFmpeg。\n"
+            "6. 录音时使用耳机可避免视频声音串入麦克风。",
         )
 
     def closeEvent(self, event) -> None:
